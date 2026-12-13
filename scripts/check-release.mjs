@@ -7,6 +7,15 @@ const sourceFiles = walk(path.join(root, 'src')).filter((file) => file.endsWith(
 const source = sourceFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 const problems = [];
 
+if (packageJson.icon) {
+  const icon = fs.statSync(path.join(root, packageJson.icon), { throwIfNoEntry: false });
+  if (!icon?.isFile()) {
+    problems.push(`extension icon not found: ${packageJson.icon}`);
+  } else if (icon.size > 1024 * 1024) {
+    problems.push(`extension icon exceeds the Marketplace limit of 1024 KiB: ${packageJson.icon}`);
+  }
+}
+
 for (const file of [...sourceFiles, path.join(root, 'package.json')]) {
   const content = fs.readFileSync(file, 'utf8');
   if (/^(?:<{7}|={7}|>{7})/m.test(content)) {
