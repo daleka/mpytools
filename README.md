@@ -84,6 +84,15 @@ Before **Compile and Run**, MPyTools runs the configured generator. A generator
 error stops the build. After a successful upload, one local source snapshot per
 firmware version is retained.
 
+Generators that support interactive semantic versioning can set
+`"releasePolicy": "semver-v1"` in the project's `versioning` object. MPyTools
+first calls the generator with `--output <path> --plan-json`. The generator
+returns `requires_release_type` (boolean) and `current_version` (string or null)
+as JSON. If a choice is required, Compile and Run asks for patch, minor, or
+major and passes the selection as `--bump`. The project generator owns the
+version and its release history across IDE and command-line builds. Canceling
+the selection stops the build before writing a version or uploading files.
+
 ### Build inputs and assets
 
 MPyTools never compiles Python caches or generated development folders such as

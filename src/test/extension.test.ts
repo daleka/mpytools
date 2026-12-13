@@ -6,7 +6,7 @@ import * as path from 'path';
 // You can import and use all API from the 'vscode' module
 // as well as import your extension to test it
 import * as vscode from 'vscode';
-import { readFirmwareVersion, saveFirmwareSnapshot } from '../projectBuild';
+import { prepareFirmwareVersion, readFirmwareVersion, saveFirmwareSnapshot } from '../projectBuild';
 import {
 	findExecutableOnPath,
 	findMpyCrossArchiveVersion,
@@ -33,6 +33,48 @@ suite('Extension Test Suite', () => {
 			assert.strictEqual(readFirmwareVersion(versionFile), 'v1.0.1-alpha.1+s12345678');
 		} finally {
 			fs.rmSync(temporaryRoot, { recursive: true, force: true });
+		}
+	});
+
+	test('Compile and Run uses the project release policy only when enabled and a decision is needed', async () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mpytools-release-'));
+		const log = vscode.window.createOutputChannel('MPyTools release policy test');
+		try {
+			const configPath = path.join(root, '.mpytools.json');
+			const config = { enabled: true, generator: 'generator.py', output: 'version.py' };
+			const generatedFile = path.join(root, config.output);
+			const trace = path.join(root, 'args.jsonl');
+			fs.writeFileSync(path.join(root, config.generator), [
+				'import argparse, json, pathlib',
+				'p = argparse.ArgumentParser()',
+				'p.add_argument("--output", required=True, type=pathlib.Path)',
+				'p.add_argument("--plan-json", action="store_true")',
+				'p.add_argument("--bump", choices=["major", "minor", "patch"])',
+				'a = p.parse_args()',
+				'with open("args.jsonl", "a") as f: print(json.dumps([a.plan_json, a.bump]), file=f)',
+				'if a.plan_json:',
+				'    print(json.dumps({"requires_release_type": not a.output.exists(), "current_version": "1.2.25"}))',
+				'elif not a.output.exists():',
+				'    a.output.write_text("FW_VERSION = \'1.3.0\'")'
+			].join('\n'));
+			fs.writeFileSync(configPath, JSON.stringify({ versioning: { ...config, releasePolicy: 'semver-v1' } }));
+			await assert.rejects(prepareFirmwareVersion(root, log, async () => undefined), vscode.CancellationError);
+			assert.ok(!fs.existsSync(generatedFile));
+			const result = await prepareFirmwareVersion(root, log, async current => {
+				assert.strictEqual(current, '1.2.25');
+				return 'minor';
+			});
+			assert.strictEqual(result?.version, '1.3.0');
+			const unexpectedPrompt = async (): Promise<never> => assert.fail('Unexpected release prompt');
+			await prepareFirmwareVersion(root, log, unexpectedPrompt);
+			fs.writeFileSync(configPath, JSON.stringify({ versioning: config }));
+			await prepareFirmwareVersion(root, log, unexpectedPrompt);
+			assert.deepStrictEqual(fs.readFileSync(trace, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line)), [
+				[true, null], [true, null], [false, 'minor'], [true, null], [false, null], [false, null]
+			]);
+		} finally {
+			log.dispose();
+			fs.rmSync(root, { recursive: true, force: true });
 		}
 	});
 

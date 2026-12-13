@@ -6,6 +6,7 @@ import { execFile } from 'child_process';
 
 interface VersioningConfig {
   enabled?: boolean;
+  releasePolicy?: string;
   generator?: string;
   output?: string;
   pythonCommand?: string;
@@ -76,9 +77,25 @@ export function readFirmwareVersion(versionFilePath: string): string {
   return match[2];
 }
 
+type ReleaseType = 'patch' | 'minor' | 'major';
+
+async function chooseReleaseType(currentVersion: string | null): Promise<ReleaseType | undefined> {
+  const choices: (vscode.QuickPickItem & { releaseType: ReleaseType })[] = [
+    { label: 'Patch', description: 'Виправлення зі збереженням сумісності', releaseType: 'patch' },
+    { label: 'Minor', description: 'Нові сумісні можливості', releaseType: 'minor' },
+    { label: 'Major', description: 'Зміни, що порушують сумісність', releaseType: 'major' }
+  ];
+  const selection = await vscode.window.showQuickPick(choices, {
+    title: currentVersion ? `Тип змін прошивки · поточна версія ${currentVersion}` : 'Тип змін прошивки',
+    placeHolder: 'Оберіть тип змін для цього випуску'
+  });
+  return selection?.releaseType;
+}
+
 export async function prepareFirmwareVersion(
   workspaceRoot: string,
-  outputChannel: vscode.OutputChannel
+  outputChannel: vscode.OutputChannel,
+  selectReleaseType = chooseReleaseType
 ): Promise<PreparedFirmwareVersion | undefined> {
   const config = readProjectConfig(workspaceRoot);
   const versioning = config?.versioning;
@@ -101,11 +118,26 @@ export async function prepareFirmwareVersion(
 
   const pythonCommand = versioning.pythonCommand ?? (os.platform() === 'win32' ? 'python' : 'python3');
   outputChannel.appendLine(`🔖 Generating firmware version: ${generatorSetting}`);
-  const result = await execFilePromise(
-    pythonCommand,
-    [generatorPath, '--output', outputSetting],
-    workspaceRoot
-  );
+  const args = [generatorPath, '--output', outputSetting];
+  if (versioning.releasePolicy !== undefined) {
+    if (versioning.releasePolicy !== 'semver-v1') {
+      throw new Error(`Unsupported project release policy: ${versioning.releasePolicy}`);
+    }
+    const preview = await execFilePromise(pythonCommand, [...args, '--plan-json'], workspaceRoot);
+    const plan = JSON.parse(preview.stdout);
+    if (typeof plan?.requires_release_type !== 'boolean' ||
+        (plan.current_version !== null && typeof plan.current_version !== 'string')) {
+      throw new Error('Invalid release plan returned by the project version generator.');
+    }
+    if (plan.requires_release_type) {
+      const selected = await selectReleaseType(plan.current_version);
+      if (!selected) {
+        throw new vscode.CancellationError();
+      }
+      args.push('--bump', selected);
+    }
+  }
+  const result = await execFilePromise(pythonCommand, args, workspaceRoot);
   if (result.stdout.trim()) {
     for (const line of result.stdout.trim().split(/\r?\n/)) {
       outputChannel.appendLine(`   ${line}`);

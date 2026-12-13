@@ -203,6 +203,10 @@ export function registerCompileAndRunCommand(
     try {
       preparedVersion = await prepareFirmwareVersion(workspaceRoot, outputChannel);
     } catch (error: any) {
+      if (error instanceof vscode.CancellationError) {
+        logBuildLine('Compilation canceled before version generation.');
+        return;
+      }
       const message = `Firmware version generation failed: ${error.message}`;
       outputChannel.show(false);
       logBuildLine(`❌ ${message}`);

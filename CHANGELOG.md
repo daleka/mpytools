@@ -6,6 +6,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.5.0]
+
+- Compile and Run can ask for a semantic release type using the project
+  generator's read-only plan. The generator shares the decision with other
+  tools used to build the same firmware.
+
 ## [0.4.8]
 
 - Add a supported visible build-output mode that restores the project-local
